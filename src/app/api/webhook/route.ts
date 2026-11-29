@@ -1,6 +1,6 @@
 import type { webhook } from "@line/bot-sdk";
 
-import { isValidLineSignature } from "@/lib/line";
+import { getLineClient, isValidLineSignature } from "@/lib/line";
 
 /** ブラウザで開いたとき用の生存確認 */
 export function GET() {
@@ -32,5 +32,34 @@ export async function POST(request: Request) {
   );
   console.log(`[webhook] 受信 ${payload.events.length} 件`, kinds);
 
+  // 全イベントの返信が終わってから 200 を返す（Vercel は応答後に処理が止まることがあるため）
+  await Promise.all(payload.events.map(handleEvent));
+
+  // 返信に失敗しても 200 を返す。エラーを返すと LINE が再送し、二重に返信してしまう恐れがあるため
   return new Response("OK");
+}
+
+/** テキスト以外（スタンプ・画像など）への定型文（F1-7） */
+const NON_TEXT_REPLY = "申し訳ありません、テキストでお送りください。";
+
+/** 1件のイベントを処理する。1件の失敗が他のイベントに影響しないよう、ここでエラーを受け止める */
+async function handleEvent(event: webhook.Event): Promise<void> {
+  // 返信するのはメッセージだけ。友だち追加（follow）などは何もしない
+  if (event.type !== "message" || !event.replyToken) return;
+
+  // 再送されたイベントは、前回すでに返信している可能性があるので返信しない
+  if (event.deliveryContext.isRedelivery) return;
+
+  const text = event.message.type === "text" ? event.message.text : NON_TEXT_REPLY;
+
+  try {
+    // Reply API の返信は、無料枠の通数に数えられない
+    await getLineClient().replyMessage({
+      replyToken: event.replyToken,
+      messages: [{ type: "text", text }],
+    });
+  } catch (error) {
+    // 本文は出さず、エラーの内容だけを出す
+    console.error("[webhook] 返信に失敗しました", error instanceof Error ? error.message : error);
+  }
 }
