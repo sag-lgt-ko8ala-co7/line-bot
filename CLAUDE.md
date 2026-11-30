@@ -18,13 +18,19 @@
     使える値はモデルごとに違い、新しいモデルで MINIMAL が使えないと **全部の返事が混雑時の定型文（ai_unavailable）になる**。
     モデルを変えたら、ログに `[ai] ... status=400` が出ていないか確認し、出ていたら thinkingConfig をそのモデルに合わせる
   - 無料枠は送った内容が Google に使われるため、実際のお客様の情報を送らない
-  - Node.js 22 以上（`@google/genai` 3.x の条件）
+  - Node.js は **24.x に固定**（package.json の `engines`）。手元と Vercel をそろえるため。`>=22` のような範囲指定だと、新しいメジャー版が出たとき Vercel で自動的に上がってしまう。`@google/genai` 3.x の条件（22 以上）も満たす
 
 ## よく使うコマンド
 - `pnpm dev`：開発サーバー（http://localhost:3000）
 - `pnpm lint`：ESLint
 - `pnpm build`：本番ビルド（型チェックも行われる）
 - コードを変えたら、完了と報告する前に `pnpm lint` と `pnpm build` を通す
+
+## パッケージを追加・更新するとき
+- `pnpm add` などの出力に **「Ignored build scripts: 〇〇」** が出ていないか必ず確かめる。手元では警告のように見えても、Vercel ではインストールが `ERR_PNPM_IGNORED_BUILDS` で失敗する
+  - 出ていたら、そのパッケージのビルドスクリプト（package.json の `scripts` の `postinstall` など）の中身を読み、必要かどうかを判断する
+  - 判断した結果を `pnpm-workspace.yaml` の `allowBuilds` に `true`（動かす）/ `false`（動かさない）で書き、理由をコメントに残す（pnpm 11 以降の書き方。古い `onlyBuiltDependencies` などは使えない）
+- push する前に、手元で **`pnpm install --frozen-lockfile`** を実行し、終了コード 0 になることを確かめる（Vercel と同じ条件でインストールが通るかの確認）
 
 ## フォルダ構成
 - `src/app/`：画面（`page.tsx`）と API（`api/<名前>/route.ts`）
