@@ -1,3 +1,8 @@
+# 依存パッケージのビルドスクリプト（postinstall など）を動かすかどうか。true = 動かす / false = 動かさない。
+# ここに無いパッケージにビルドスクリプトがあると、インストールが ERR_PNPM_IGNORED_BUILDS で止まる（pnpm 11 以降）。
 allowBuilds:
   sharp: false
   unrs-resolver: false
+  # @google/genai が使っている。postinstall は「依存側のバージョン指定の書き方」を確かめて警告を出すだけで、
+  # ビルドもダウンロードもしない（このプロジェクトは protobufjs を直接使っていないので何もせず終わる）。動かす必要はない。
+  protobufjs: false
