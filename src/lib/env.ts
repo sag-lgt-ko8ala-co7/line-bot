@@ -21,3 +21,18 @@ export function getLineEnv() {
     channelAccessToken: required("LINE_CHANNEL_ACCESS_TOKEN"),
   };
 }
+
+export function getSupabaseEnv() {
+  return {
+    url: required("NEXT_PUBLIC_SUPABASE_URL"),
+    serviceRoleKey: required("SUPABASE_SERVICE_ROLE_KEY"),
+  };
+}
+
+/** 練習用の Gemini。本番で Claude に差し替えるときは、ここと src/lib/ai.ts を変える */
+export function getAiEnv() {
+  return {
+    apiKey: required("GEMINI_API_KEY"),
+    model: required("GEMINI_MODEL"),
+  };
+}

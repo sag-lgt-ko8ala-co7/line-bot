@@ -132,6 +132,11 @@ LINEの場合は、ご希望の日時とメニューをお送りください。
 | DB・認証 | Supabase | 無料枠 |
 | AI | Claude API `claude-haiku-5-5` | 従量課金 |
 
+> **練習では Gemini を使用（2026-11-29 追記・開発環境のみ）**
+> - 練習・開発中は Claude API の代わりに Google の Gemini API（無料枠、SDK は `@google/genai`）を使う。モデルは環境変数 `GEMINI_MODEL` で指定する（初期値 `gemini-3.5-flash-lite`）。
+> - AI を呼ぶ処理は `src/lib/ai.ts` にまとめ、本番前に Claude API へ差し替える。本番の構成は上の表のとおり。
+> - Gemini の無料枠は、送った内容が Google の製品改善に使われ、人が読むこともある（利用規約で個人情報の送信は禁止）。**練習用 bot には実際のお客様をつながず、テスト用の文だけを送る。**
+
 ### 5.1 LINE公式アカウントの設定
 - 応答設定：**Webhook ON / チャット ON / 応答メッセージ OFF**
 - オーナーの個人LINEで公式アカウントを友だち追加し、そのユーザーIDを通知先として登録する
@@ -156,9 +161,11 @@ LINEの場合は、ご希望の日時とメニューをお送りください。
 | shop_info | 営業時間, 定休日, 住所, 駐車場, 予約方法, 電話番号, bot停止時間 |
 | menu_items | カテゴリ, 名前, 料金, 所要時間, 備考, 並び順 |
 | faqs | 質問, 回答, 公開フラグ, 更新日時 |
-| messages | LINEユーザーID, 表示名, 本文, bot回答, 回答可否, 受信日時 |
+| messages | LINEユーザーID, 表示名, 本文, bot回答, 回答可否, 応答の種類（※）, 受信日時 |
 | escalations | message_id, 通知済みフラグ, 対応済みフラグ, 停止期限 |
 | push_counts | 年月, 送信数 |
+
+※ 応答の種類（`reply_kind`、2026-11-29 追加）：`answered`（FAQ で回答）/ `reservation`（予約案内文）/ `cannot_answer`（回答できない）/ `ai_unavailable`（AI の回数上限・時間切れ・エラー）/ `non_text`（テキスト以外）。回答可否だけでは「予約案内」と「AI が使えなかった」を区別できないため。
 
 ---
 

@@ -1,6 +1,15 @@
 import type { webhook } from "@line/bot-sdk";
 
+import { answerQuestion } from "@/lib/ai";
+import { getPublishedFaqs } from "@/lib/faqs";
 import { getLineClient, isValidLineSignature } from "@/lib/line";
+import { saveMessageLog, type ReplyKind } from "@/lib/message-log";
+import {
+  AI_UNAVAILABLE_REPLY,
+  CANNOT_ANSWER_REPLY,
+  NON_TEXT_REPLY,
+  RESERVATION_GUIDE,
+} from "@/lib/replies";
 
 /** ブラウザで開いたとき用の生存確認 */
 export function GET() {
@@ -32,15 +41,12 @@ export async function POST(request: Request) {
   );
   console.log(`[webhook] 受信 ${payload.events.length} 件`, kinds);
 
-  // 全イベントの返信が終わってから 200 を返す（Vercel は応答後に処理が止まることがあるため）
+  // 全イベントの処理が終わってから 200 を返す（Vercel は応答後に処理が止まることがあるため）
   await Promise.all(payload.events.map(handleEvent));
 
-  // 返信に失敗しても 200 を返す。エラーを返すと LINE が再送し、二重に返信してしまう恐れがあるため
+  // 返信や記録に失敗しても 200 を返す。エラーを返すと LINE が再送し、二重に返信してしまう恐れがあるため
   return new Response("OK");
 }
-
-/** テキスト以外（スタンプ・画像など）への定型文（F1-7） */
-const NON_TEXT_REPLY = "申し訳ありません、テキストでお送りください。";
 
 /** 1件のイベントを処理する。1件の失敗が他のイベントに影響しないよう、ここでエラーを受け止める */
 async function handleEvent(event: webhook.Event): Promise<void> {
@@ -50,7 +56,16 @@ async function handleEvent(event: webhook.Event): Promise<void> {
   // 再送されたイベントは、前回すでに返信している可能性があるので返信しない
   if (event.deliveryContext.isRedelivery) return;
 
-  const text = event.message.type === "text" ? event.message.text : NON_TEXT_REPLY;
+  const userId = event.source?.userId;
+  // 表示名は返信と同時に取りに行き、返信を遅らせない
+  const displayNamePromise = userId ? getDisplayName(userId) : Promise.resolve(null);
+
+  const { text, kind } =
+    event.message.type === "text"
+      ? await decideReply(event.message.text)
+      : { text: NON_TEXT_REPLY, kind: "non_text" as const };
+
+  console.log(`[webhook] reply_kind=${kind}`);
 
   try {
     // Reply API の返信は、無料枠の通数に数えられない
@@ -61,5 +76,54 @@ async function handleEvent(event: webhook.Event): Promise<void> {
   } catch (error) {
     // 本文は出さず、エラーの内容だけを出す
     console.error("[webhook] 返信に失敗しました", error instanceof Error ? error.message : error);
+  }
+
+  if (!userId) return;
+  // bot_reply には「返そうとした文」を記録する。返信に失敗したかどうかは上のログで分かる
+  await saveMessageLog({
+    lineUserId: userId,
+    displayName: await displayNamePromise,
+    messageType: event.message.type,
+    body: event.message.type === "text" ? event.message.text : null,
+    botReply: text,
+    replyKind: kind,
+    receivedAt: new Date(event.timestamp),
+  });
+}
+
+/** テキストへの返信文と、その種類を決める */
+async function decideReply(question: string): Promise<{ text: string; kind: ReplyKind }> {
+  let faqs;
+  try {
+    faqs = await getPublishedFaqs();
+  } catch (error) {
+    // FAQ が読めないと正しく答えられないので、AI を呼ばずに混雑時の文を返す
+    console.error("[webhook] FAQ を読めませんでした", error instanceof Error ? error.message : error);
+    return { text: AI_UNAVAILABLE_REPLY, kind: "ai_unavailable" };
+  }
+
+  const result = await answerQuestion(question, faqs);
+  if (!result.ok) {
+    return { text: AI_UNAVAILABLE_REPLY, kind: "ai_unavailable" };
+  }
+
+  switch (result.kind) {
+    case "answered":
+      return { text: result.reply, kind: "answered" };
+    case "reservation":
+      // 予約案内は決まった文面をそのまま返す（AI に書かせない）
+      return { text: RESERVATION_GUIDE, kind: "reservation" };
+    case "cannot_answer":
+      return { text: CANNOT_ANSWER_REPLY, kind: "cannot_answer" };
+  }
+}
+
+/** LINE の表示名を取る。取れなくても処理は続ける（ブロックされている場合など） */
+async function getDisplayName(userId: string): Promise<string | null> {
+  try {
+    const profile = await getLineClient().getProfile(userId);
+    return profile.displayName;
+  } catch {
+    return null;
   }
 }

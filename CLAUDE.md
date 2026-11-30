@@ -11,7 +11,14 @@
 - DB・認証：Supabase
 - LINE：Messaging API（`@line/bot-sdk`）
 - ホスティング：Vercel（開発は Hobby）
-- AI：Claude API（2段階目から。モデルは requirements.md 5章に従う）
+- AI：**練習では Gemini API（無料枠・`@google/genai`）を使用**。本番は Claude API（requirements.md 5章）
+  - AI を呼ぶのは `src/lib/ai.ts` だけ。プロンプトなど AI の種類に関係ない部分は `src/lib/answer-prompt.ts` に置き、差し替えるときは `ai.ts` だけ書き換える
+  - モデル名はコードに書かず、環境変数 `GEMINI_MODEL` で指定する
+  - **`GEMINI_MODEL` を変えるときの注意**：`ai.ts` は `thinkingLevel: MINIMAL` を指定している（`gemini-3.5-flash-lite` で確認済み。`thinkingBudget: 0` はこのモデルでは 400 エラー）。
+    使える値はモデルごとに違い、新しいモデルで MINIMAL が使えないと **全部の返事が混雑時の定型文（ai_unavailable）になる**。
+    モデルを変えたら、ログに `[ai] ... status=400` が出ていないか確認し、出ていたら thinkingConfig をそのモデルに合わせる
+  - 無料枠は送った内容が Google に使われるため、実際のお客様の情報を送らない
+  - Node.js 22 以上（`@google/genai` 3.x の条件）
 
 ## よく使うコマンド
 - `pnpm dev`：開発サーバー（http://localhost:3000）
