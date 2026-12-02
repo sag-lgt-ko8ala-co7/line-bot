@@ -3,7 +3,13 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 /** messages.reply_kind（requirements.md 5.4 ※） */
-export type ReplyKind = "answered" | "reservation" | "cannot_answer" | "ai_unavailable" | "non_text";
+export type ReplyKind =
+  | "answered"
+  | "reservation"
+  | "cannot_answer"
+  | "ai_unavailable"
+  | "non_text"
+  | "paused";
 
 export type MessageLog = {
   lineUserId: string;
@@ -15,7 +21,7 @@ export type MessageLog = {
   receivedAt: Date;
 };
 
-/** 回答可否（can_answer）。テキスト以外は判定していないので null */
+/** 回答可否（can_answer）。判定していないもの（テキスト以外・一時停止中）は null */
 function toCanAnswer(kind: ReplyKind): boolean | null {
   switch (kind) {
     case "answered":
@@ -25,27 +31,34 @@ function toCanAnswer(kind: ReplyKind): boolean | null {
     case "ai_unavailable":
       return false;
     case "non_text":
+    case "paused":
       return null;
   }
 }
 
 /**
- * 受信メッセージと bot の返信を記録する（F1-8）。
- * 記録に失敗しても返信はもう済んでいるので、例外は投げずにログに出すだけにする。
+ * 受信メッセージと bot の返信を記録する（F1-8）。記録した行の id を返す（escalations から参照するため）。
+ * 記録に失敗しても返信はもう済んでいるので、例外は投げずにログに出し、null を返す。
  */
-export async function saveMessageLog(log: MessageLog): Promise<void> {
-  const { error } = await getSupabaseAdmin().from("messages").insert({
-    line_user_id: log.lineUserId,
-    display_name: log.displayName,
-    message_type: log.messageType,
-    body: log.body,
-    bot_reply: log.botReply,
-    can_answer: toCanAnswer(log.replyKind),
-    reply_kind: log.replyKind,
-    received_at: log.receivedAt.toISOString(),
-  });
+export async function saveMessageLog(log: MessageLog): Promise<string | null> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("messages")
+    .insert({
+      line_user_id: log.lineUserId,
+      display_name: log.displayName,
+      message_type: log.messageType,
+      body: log.body,
+      bot_reply: log.botReply,
+      can_answer: toCanAnswer(log.replyKind),
+      reply_kind: log.replyKind,
+      received_at: log.receivedAt.toISOString(),
+    })
+    .select("id")
+    .single();
 
   if (error) {
     console.error("[message-log] 記録に失敗しました", error.message);
+    return null;
   }
+  return data.id as string;
 }

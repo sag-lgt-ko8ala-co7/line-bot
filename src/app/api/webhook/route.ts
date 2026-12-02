@@ -1,9 +1,12 @@
 import type { webhook } from "@line/bot-sdk";
 
 import { answerQuestion } from "@/lib/ai";
+import { getOwnerEnv } from "@/lib/env";
+import { isPaused, saveEscalation } from "@/lib/escalations";
 import { getPublishedFaqs } from "@/lib/faqs";
 import { getLineClient, isValidLineSignature } from "@/lib/line";
 import { saveMessageLog, type ReplyKind } from "@/lib/message-log";
+import { notifyOwnerOfEscalation } from "@/lib/owner-notify";
 import {
   AI_UNAVAILABLE_REPLY,
   CANNOT_ANSWER_REPLY,
@@ -57,12 +60,30 @@ async function handleEvent(event: webhook.Event): Promise<void> {
   if (event.deliveryContext.isRedelivery) return;
 
   const userId = event.source?.userId;
+  const receivedAt = new Date(event.timestamp);
+  const question = event.message.type === "text" ? event.message.text : null;
   // 表示名は返信と同時に取りに行き、返信を遅らせない
   const displayNamePromise = userId ? getDisplayName(userId) : Promise.resolve(null);
 
+  // オーナーに通知したお客様には、一定時間 bot は何も返さない（F1-9）。
+  // オーナーがチャットで返事をしている間に、bot が割り込まないため。AI も呼ばない（無料枠を使わない）
+  if (userId && (await isPaused(userId))) {
+    console.log("[webhook] reply_kind=paused");
+    await saveMessageLog({
+      lineUserId: userId,
+      displayName: await displayNamePromise,
+      messageType: event.message.type,
+      body: question,
+      botReply: null,
+      replyKind: "paused",
+      receivedAt,
+    });
+    return;
+  }
+
   const { text, kind } =
-    event.message.type === "text"
-      ? await decideReply(event.message.text)
+    question !== null
+      ? await decideReply(question)
       : { text: NON_TEXT_REPLY, kind: "non_text" as const };
 
   console.log(`[webhook] reply_kind=${kind}`);
@@ -79,15 +100,69 @@ async function handleEvent(event: webhook.Event): Promise<void> {
   }
 
   if (!userId) return;
+  const displayName = await displayNamePromise;
   // bot_reply には「返そうとした文」を記録する。返信に失敗したかどうかは上のログで分かる
-  await saveMessageLog({
+  const messageId = await saveMessageLog({
     lineUserId: userId,
-    displayName: await displayNamePromise,
+    displayName,
     messageType: event.message.type,
-    body: event.message.type === "text" ? event.message.text : null,
+    body: question,
     botReply: text,
     replyKind: kind,
-    receivedAt: new Date(event.timestamp),
+    receivedAt,
+  });
+
+  // 答えられなかった質問だけオーナーに通知する（F2）。AI が使えなかったとき（ai_unavailable）は通知しない。
+  // お客様への返信はもう済んでいるので、通知が失敗してもお客様には影響しない
+  if (kind === "cannot_answer" && question !== null) {
+    await escalate({ messageId, userId, displayName, question, receivedAt });
+  }
+}
+
+/** オーナーに通知し、届いたらこのお客様への自動返信を一時停止する（F2 / F1-9） */
+async function escalate(params: {
+  messageId: string | null;
+  userId: string;
+  displayName: string | null;
+  question: string;
+  receivedAt: Date;
+}): Promise<void> {
+  let pauseMinutes: number;
+  try {
+    pauseMinutes = getOwnerEnv().pauseMinutes;
+  } catch (error) {
+    // OWNER_LINE_USER_ID が無いなど。通知できないので一時停止もしない
+    console.error("[webhook] オーナー通知の設定がありません", error instanceof Error ? error.message : error);
+    if (params.messageId) {
+      await saveEscalation({
+        messageId: params.messageId,
+        lineUserId: params.userId,
+        notifyStatus: "failed",
+        pauseUntil: new Date(),
+      });
+    }
+    return;
+  }
+
+  // 停止の期限は通知文にも書くので、ここで 1 回だけ決める
+  const pauseUntil = new Date(Date.now() + pauseMinutes * 60_000);
+  const notifyStatus = await notifyOwnerOfEscalation({
+    displayName: params.displayName,
+    question: params.question,
+    receivedAt: params.receivedAt,
+    pauseUntil,
+  });
+
+  if (!params.messageId) {
+    // messages に記録できていないと escalations も作れず、一時停止もかからない
+    console.error("[webhook] メッセージの記録が無いため、未回答の記録と一時停止ができません");
+    return;
+  }
+  await saveEscalation({
+    messageId: params.messageId,
+    lineUserId: params.userId,
+    notifyStatus,
+    pauseUntil,
   });
 }
 

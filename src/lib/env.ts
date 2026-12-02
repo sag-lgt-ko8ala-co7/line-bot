@@ -29,6 +29,33 @@ export function getSupabaseEnv() {
   };
 }
 
+/** bot の一時停止時間の初期値（F1-9。requirements.md Q4 で 3 時間に決定） */
+const DEFAULT_BOT_PAUSE_MINUTES = 180;
+
+/**
+ * オーナー通知（F2）と一時停止（F1-9）の設定。
+ * 停止時間は管理画面（F3-6）を作るまでの間、環境変数で指定する。
+ */
+export function getOwnerEnv() {
+  const rawPause = process.env.BOT_PAUSE_MINUTES;
+  const pauseMinutes = rawPause ? Number(rawPause) : DEFAULT_BOT_PAUSE_MINUTES;
+  if (!Number.isInteger(pauseMinutes) || pauseMinutes <= 0) {
+    throw new Error("環境変数 BOT_PAUSE_MINUTES は 1 以上の整数（分）で指定してください。");
+  }
+  return {
+    ownerUserId: required("OWNER_LINE_USER_ID"),
+    pauseMinutes,
+  };
+}
+
+/**
+ * true のとき、オーナーへの Push を本当には送らず、LINE の「形だけ確かめる API」（validate）を呼ぶ。
+ * Push は無料枠の通数を使うので、手元のテストではこれを使う。本番（Vercel）には設定しない。
+ */
+export function isPushDryRun(): boolean {
+  return process.env.LINE_PUSH_DRY_RUN === "true";
+}
+
 /** 練習用の Gemini。本番で Claude に差し替えるときは、ここと src/lib/ai.ts を変える */
 export function getAiEnv() {
   return {

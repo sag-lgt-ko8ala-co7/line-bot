@@ -32,6 +32,13 @@
   - 判断した結果を `pnpm-workspace.yaml` の `allowBuilds` に `true`（動かす）/ `false`（動かさない）で書き、理由をコメントに残す（pnpm 11 以降の書き方。古い `onlyBuiltDependencies` などは使えない）
 - push する前に、手元で **`pnpm install --frozen-lockfile`** を実行し、終了コード 0 になることを確かめる（Vercel と同じ条件でインストールが通るかの確認）
 
+## 手元でのテスト（LINE の通数・テストデータ）
+- オーナーへの Push は無料枠（月 200 通）を使う。手元のテストは **`LINE_PUSH_DRY_RUN=true`** で起動して行う（validate API で形だけ確かめ、送らない。通数に数えられないことを 2026-12-02 に確認済み）
+- 質問のテストは `scripts/ask-test.mjs`（テスト用ユーザー `Utest-local-script` で送る）。終わったら `--cleanup` で記録を消す
+- dry-run でも `push_counts`（月の送信数）は数える。本番と共通の行なので、テストの前の値を控え、終わったら必ず戻す
+- LINE 側の実際の送信数は `scripts/push-quota.mjs` で確かめる
+- 開発サーバーを止めるときは、`pnpm` だけでなく中の Next.js 本体（`start-server.js`）が残っていないか確かめる（Windows では残ることがある）
+
 ## フォルダ構成
 - `src/app/`：画面（`page.tsx`）と API（`api/<名前>/route.ts`）
 - `src/lib/`：LINE・Supabase・環境変数などの共通処理
